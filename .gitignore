@@ -1,0 +1,7 @@
+.DS_Store
+*.log
+tmp/
+__pycache__/
+HANDOFF.md
+OPEN_QUESTIONS.md
+.claude/

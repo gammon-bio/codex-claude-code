@@ -1,0 +1,54 @@
+#!/bin/bash
+# Stub for `codex`. JSONL shapes copied from a live codex-cli 0.177.4 run (2026-12-14).
+# Env: FAKE_CODEX_LOG (required), FAKE_CODEX_STDIN, FAKE_CODEX_MESSAGE, FAKE_CODEX_COMMAND,
+#      FAKE_CODEX_SLEEP, FAKE_CODEX_EXIT, FAKE_CODEX_MODEL_ERROR, FAKE_CODEX_PIDFILE
+{
+  printf 'cwd=%s entries=%s argv:' "$PWD" "$(ls -A | wc -l | tr -d ' ')"
+  for a in "$@"; do printf ' [%s]' "$a"; done
+  echo
+} >> "${FAKE_CODEX_LOG:?FAKE_CODEX_LOG not set}"
+if [ "${1:-}" = "--version" ]; then echo "codex-cli 0.0.0-fake"; exit 0; fi
+
+OUTFILE=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then OUTFILE="$a"; fi
+  prev="$a"
+done
+cat > "${FAKE_CODEX_STDIN:-/dev/null}"
+if [ -n "${FAKE_CODEX_PIDFILE:-}" ]; then echo "$$" > "$FAKE_CODEX_PIDFILE"; fi
+
+echo '{"type":"thread.started","thread_id":"01a27573-0000-0000-0000-000000000000"}'
+echo '{"type":"turn.started"}'
+
+if [ -n "${FAKE_CODEX_MODEL_ERROR:-}" ]; then
+  echo '{"type":"error","message":"The '"'"'gpt-6.3-astra'"'"' model is not supported when using Codex with a ChatGPT account."}'
+  echo '{"type":"turn.failed","error":{"message":"The '"'"'gpt-6.3-astra'"'"' model is not supported when using Codex with a ChatGPT account."}}'
+  exit 1
+fi
+
+if [ -n "${FAKE_CODEX_SLEEP:-}" ]; then
+  sleep "$FAKE_CODEX_SLEEP" &   # a child process, so the test can check the whole group dies
+  wait
+fi
+
+if [ -n "${FAKE_CODEX_EXIT:-}" ] && [ "$FAKE_CODEX_EXIT" != 0 ]; then
+  echo "fake codex error: 401 Unauthorized" >&2
+  exit "$FAKE_CODEX_EXIT"
+fi
+
+CMD="${FAKE_CODEX_COMMAND:-/bin/zsh -lc 'cat a.py'}"
+/usr/bin/python3 -I - "$CMD" <<'PY'
+import json, sys
+cmd = sys.argv[1]
+item = {"id": "item_1", "type": "command_execution", "command": cmd, "aggregated_output": "",
+        "exit_code": None, "status": "in_progress"}
+print(json.dumps({"type": "item.started", "item": item}))
+item = dict(item, aggregated_output="x = 2\n", exit_code=0, status="completed")
+print(json.dumps({"type": "item.completed", "item": item}))
+PY
+MSG="${FAKE_CODEX_MESSAGE:-FAKE REVIEW: 1. a.py:1 bug -- minor}"
+/usr/bin/python3 -I -c 'import json,sys; print(json.dumps({"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":sys.argv[1],"phase":"final_answer"}}))' "$MSG"
+echo '{"type":"turn.completed","usage":{"input_tokens":73346,"cached_input_tokens":54528,"cache_write_input_tokens":0,"output_tokens":149,"reasoning_output_tokens":0}}'
+if [ -n "$OUTFILE" ]; then printf '%s' "$MSG" > "$OUTFILE"; fi
+exit 0
